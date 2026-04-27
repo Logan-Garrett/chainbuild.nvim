@@ -1,24 +1,25 @@
+--- chainbuild.nvim
+--- Filetype-aware build/test/run chaining for Neovim.
+--- Commands are joined with `&&` so the chain stops on first failure.
+--- Output is displayed in a terminal split, vsplit, or floating window.
+
 local M = {}
 
 M._enabled = false
 M._chains = {}
 M._opts = {}
 
+-- Default configuration. Override any of these via setup().
+-- To add a new language, add a new key matching the vim filetype
+-- (check with :set ft?) and provide build/test/run commands.
+-- Use `%` as a placeholder for the current file path.
 local defaults = {
   chains = {
+    -- Systems languages
     rust = {
       build = "cargo build",
       test  = "cargo test",
       run   = "cargo run",
-    },
-    go = {
-      build = "go build ./...",
-      test  = "go test ./...",
-      run   = "go run .",
-    },
-    python = {
-      run  = "python3 %",
-      test = "pytest",
     },
     c = {
       build = "make",
@@ -30,6 +31,54 @@ local defaults = {
       test  = "make test",
       run   = "make run",
     },
+    zig = {
+      build = "zig build",
+      test  = "zig build test",
+      run   = "zig build run",
+    },
+    go = {
+      build = "go build ./...",
+      test  = "go test ./...",
+      run   = "go run .",
+    },
+
+    -- JVM languages
+    java = {
+      build = "mvn compile",
+      test  = "mvn test",
+      run   = "mvn exec:java",
+    },
+    scala = {
+      build = "sbt compile",
+      test  = "sbt test",
+      run   = "sbt run",
+    },
+    kotlin = {
+      build = "gradle build",
+      test  = "gradle test",
+      run   = "gradle run",
+    },
+    groovy = {
+      run = "groovy %",
+    },
+    clojure = {
+      test = "lein test",
+      run  = "lein run",
+    },
+
+    -- .NET
+    cs = {
+      build = "dotnet build",
+      test  = "dotnet test",
+      run   = "dotnet run",
+    },
+    fsharp = {
+      build = "dotnet build",
+      test  = "dotnet test",
+      run   = "dotnet run",
+    },
+
+    -- Web / scripting
     typescript = {
       build = "npm run build",
       test  = "npm test",
@@ -39,56 +88,119 @@ local defaults = {
       test = "npm test",
       run  = "node %",
     },
+    python = {
+      test = "pytest",
+      run  = "python3 %",
+    },
+    ruby = {
+      test = "bundle exec rspec",
+      run  = "ruby %",
+    },
+    php = {
+      test = "vendor/bin/phpunit",
+      run  = "php %",
+    },
+    perl = {
+      test = "prove -l",
+      run  = "perl %",
+    },
     lua = {
-      run  = "lua %",
       test = "busted",
+      run  = "lua %",
     },
-    zig = {
-      build = "zig build",
-      test  = "zig build test",
-      run   = "zig build run",
-    },
-    cs = {
-      build = "dotnet build",
-      test  = "dotnet test",
-      run   = "dotnet run",
-    },
+
+    -- ML / functional
     ocaml = {
       build = "dune build",
       test  = "dune test",
       run   = "dune exec .",
     },
-    scala = {
-      build = "sbt compile",
-      test  = "sbt test",
-      run   = "sbt run",
+    haskell = {
+      build = "stack build",
+      test  = "stack test",
+      run   = "stack run",
     },
-    java = {
-      build = "mvn compile",
-      test  = "mvn test",
-      run   = "mvn exec:java",
+    elixir = {
+      build = "mix compile",
+      test  = "mix test",
+      run   = "mix run",
     },
+    erlang = {
+      build = "rebar3 compile",
+      test  = "rebar3 eunit",
+      run   = "rebar3 shell",
+    },
+
+    -- Other compiled
+    swift = {
+      build = "swift build",
+      test  = "swift test",
+      run   = "swift run",
+    },
+    dart = {
+      test = "dart test",
+      run  = "dart run %",
+    },
+    nim = {
+      build = "nim compile %",
+      run   = "nim run %",
+    },
+    crystal = {
+      build = "crystal build %",
+      test  = "crystal spec",
+      run   = "crystal run %",
+    },
+    v = {
+      build = "v %",
+      test  = "v test .",
+      run   = "v run %",
+    },
+
+    -- Shell
     sh = {
       run = "bash %",
     },
+    zsh = {
+      run = "zsh %",
+    },
+
+    -- Data / config (lint as "build")
+    yaml = {
+      build = "yamllint %",
+    },
+    json = {
+      build = "jq . % > /dev/null",
+    },
+    dockerfile = {
+      build = "docker build .",
+    },
   },
-  open_strategy = "split", -- "split", "vsplit", or "float"
+
+  -- How to display terminal output: "split", "vsplit", or "float"
+  open_strategy = "split",
+
+  -- Floating window dimensions (fraction of editor size, only used when open_strategy = "float")
   float_opts = {
     width = 0.8,
     height = 0.6,
   },
+
+  -- Show [chainbuild] notifications
   notify = true,
+
+  -- Keymaps (set any to false to disable that binding)
   keymaps = {
-    build         = "<leader>rb",
-    test          = "<leader>rt",
-    run           = "<leader>rr",
-    build_test    = "<leader>rbt",
-    build_run     = "<leader>rbr",
+    build          = "<leader>rb",
+    test           = "<leader>rt",
+    run            = "<leader>rr",
+    build_test     = "<leader>rbt",
+    build_run      = "<leader>rbr",
     build_test_run = "<leader>ra",
-    toggle        = "<leader>re",
+    toggle         = "<leader>re",
   },
 }
 
+-- Recursively merge `override` into `base`, returning a new table.
 local function deep_merge(base, override)
   local result = vim.deepcopy(base)
   for k, v in pairs(override) do
@@ -107,6 +219,7 @@ local function notify(msg, level)
   end
 end
 
+-- Open a terminal buffer with the given shell command.
 local function open_terminal(cmd)
   local strategy = M._opts.open_strategy
 
@@ -135,6 +248,9 @@ local function open_terminal(cmd)
   vim.cmd("startinsert")
 end
 
+--- Run a chain of steps for the current filetype.
+--- Steps are joined with `&&` so execution stops on first failure.
+--- @param steps string[] List of step names, e.g. {"build", "test", "run"}
 function M.run_chain(steps)
   if not M._enabled then
     notify("Disabled. Toggle with :ChainBuildToggle or " .. (M._opts.keymaps.toggle or ""), vim.log.levels.WARN)
@@ -148,6 +264,7 @@ function M.run_chain(steps)
     return
   end
 
+  -- Resolve each step to its command, replacing % with the current file path
   local cmds = {}
   for _, step in ipairs(steps) do
     local cmd = cfg[step]
@@ -185,10 +302,12 @@ function M.toggle()
   end
 end
 
+--- @return boolean
 function M.is_enabled()
   return M._enabled
 end
 
+-- Register all keymaps from the config. A keymap set to false is skipped.
 local function set_keymaps(maps)
   local binds = {
     { maps.build,          { "build" } },
@@ -209,6 +328,8 @@ local function set_keymaps(maps)
   end
 end
 
+--- Initialize the plugin. Call this from your Neovim config.
+--- @param opts table|nil Optional overrides (see README for full options)
 function M.setup(opts)
   opts = opts or {}
   M._opts = deep_merge(defaults, opts)
