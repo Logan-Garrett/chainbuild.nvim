@@ -131,6 +131,12 @@ local defaults = {
       run   = "rebar3 shell",
     },
 
+    -- LaTeX
+    tex = {
+      build = "latexmk -pdf %",
+      run   = "latexmk -pdf -pv %",
+    },
+
     -- Other compiled
     swift = {
       build = "swift build",
